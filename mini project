@@ -1,0 +1,170 @@
+:root {
+    --primary: #2c3e50;
+    --success: #27ae60;
+    --accent: #e67e22;
+    --bg: #f4f7f6;
+}
+
+body { font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); margin: 0; color: #333; }
+header { background: var(--primary); color: white; text-align: center; padding: 2rem; border-bottom: 4px solid var(--success); }
+.container { max-width: 800px; margin: 20px auto; padding: 20px; }
+.card { background: white; padding: 25px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 25px; }
+.input-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+.full-width { grid-column: span 2; }
+.field label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 0.9rem; }
+input, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 5px; box-sizing: border-box; }
+.hint { font-size: 0.8rem; color: #666; margin-top: 5px; }
+.primary-btn { width: 100%; background: var(--success); color: white; border: none; padding: 15px; border-radius: 5px; font-size: 1.1rem; cursor: pointer; }
+.secondary-btn { width: 100%; background: var(--primary); color: white; border: none; padding: 12px; border-radius: 5px; margin-top: 15px; cursor: pointer; }
+.chart-box { height: 300px; position: relative; margin: 20px 0; }
+
+@media (max-width: 600px) {
+    .input-grid { grid-template-columns: 1fr; }
+    .full-width { grid-column: span 1; }
+}// Official Emission Factors[span_9](start_span)[span_9](end_span)
+const FACTORS = {
+    diesel: 2.68,      // kg CO2e/liter
+    petrol: 2.31,      // kg CO2e/liter
+    lpg: 1.51,         // kg CO2e/kg
+    coal: 2.42,        // kg CO2e/kg
+    electricity: 0.71, // IEA India Factor
+    air: 0.602,        // kg CO2e/tonne-km
+    sea: 0.012         // kg CO2e/tonne-km
+};
+
+let chart = null;<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Carbon Footprint Calculator | Atharva College</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- Visualization and PDF Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+<body>
+    <header>
+        <h1>Carbon Footprint Calculator for Indian Exporters</h1>
+        <p>Developed by: Arnav Ghag, Sujal Jagdale, Rupam Ghosh, Kaushik Ghoti[span_5](start_span)[span_5](end_span)</p>
+    </header>
+
+    <main class="container">
+        <!-- Company Metadata -->
+        <section class="card">
+            <h2>Exporter Details</h2>
+            <div class="input-grid">
+                <input type="text" id="companyName" placeholder="Company Name">
+                <input type="text" id="reportingPeriod" placeholder="Reporting Period (e.g., 2025-26)">
+            </div>
+        </section>
+
+        <!-- Scope 1 & 2 -->
+        <section class="card">
+            <h2>Scope 1 & 2: Direct & Indirect Energy</h2>
+            <div class="input-grid">
+                <div class="field">
+                    <label>Fuel Type</label>
+                    <select id="fuelType">
+                        <option value="diesel">Diesel (Liters)</option>
+                        <option value="petrol">Petrol (Liters)</option>
+                        <option value="lpg">LPG (kg)</option>
+                        <option value="coal">Coal (kg)</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label>Quantity</label>
+                    <input type="number" id="fuelQty" placeholder="0" min="0">
+                </div>
+                <div class="field full-width">
+                    <label>Electricity Consumed (kWh)</label>
+                    <input type="number" id="electricity" placeholder="0" min="0">
+                    <p class="hint">Applied Factor: 0.71 kg CO2e/kWh (IEA India 2022)[span_6](start_span)[span_6](end_span)</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Scope 3 -->
+        <section class="card">
+            <h2>Scope 3: Logistics (Tonne-km)</h2>
+            <div class="input-grid">
+                <div class="field">
+                    <label>Air Freight (Tonne-km)</label>
+                    <input type="number" id="airTkm" placeholder="Weight x Distance">
+                </div>
+                <div class="field">
+                    <label>Sea Freight (Tonne-km)</label>
+                    <input type="number" id="seaTkm" placeholder="Weight x Distance">
+                </div>
+            </div>
+        </section>
+
+        <button class="primary-btn" onclick="calculate()">Analyze Carbon Footprint</button>
+
+        <!-- Dashboard Result -->
+        <section id="results" class="card dashboard" style="display:none;">
+            <h3>Total Emissions: <span id="totalDisplay">0</span> kg CO2e</h3>
+            <div class="chart-box">
+                <canvas id="emissionChart"></canvas>
+            </div>
+            <button class="secondary-btn" onclick="exportReport()">Download Compliance Report (PDF)</button>
+        </section>
+    </main>
+
+    <script src="script.js"></script>
+</body>
+</html>
+
+function calculate() {
+    // 1. Data Retrieval[span_10](start_span)[span_10](end_span)
+    const fuelType = document.getElementById('fuelType').value;
+    const fuelQty = parseFloat(document.getElementById('fuelQty').value) || 0;
+    const elecInput = parseFloat(document.getElementById('electricity').value) || 0;
+    const airInput = parseFloat(document.getElementById('airTkm').value) || 0;
+    const seaInput = parseFloat(document.getElementById('seaTkm').value) || 0;
+
+    // 2. Calculation Engine[span_11](start_span)[span_11](end_span)
+    const scope1 = fuelQty * FACTORS[fuelType];
+    const scope2 = elecInput * FACTORS.electricity;
+    const scope3 = (airInput * FACTORS.air) + (seaInput * FACTORS.sea);
+    const total = scope1 + scope2 + scope3;
+
+    // 3. UI Update
+    document.getElementById('totalDisplay').innerText = total.toLocaleString(undefined, {maximumFractionDigits: 2});
+    document.getElementById('results').style.display = 'block';
+
+    renderChart(scope1, scope2, scope3);
+}
+
+function renderChart(s1, s2, s3) {
+    const ctx = document.getElementById('emissionChart').getContext('2d');
+    if (chart) chart.destroy();
+
+    chart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+            labels: ['Scope 1 (Direct)', 'Scope 2 (Electricity)', 'Scope 3 (Logistics)'],
+            datasets: [{
+                data: [s1, s2, s3],
+                backgroundColor: ['#2ecc71', '#3498db', '#e67e22']
+            }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+    });
+}
+
+function exportReport() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    const company = document.getElementById('companyName').value || "Exporter";
+    
+    doc.setFontSize(20);
+    doc.text("Carbon Footprint Compliance Report", 10, 20);
+    doc.setFontSize(12);
+    doc.text(`Company: ${company}`, 10, 35);
+    doc.text(`Period: ${document.getElementById('reportingPeriod').value}`, 10, 45);
+    doc.text(`Total Emissions: ${document.getElementById('totalDisplay').innerText} kg CO2e`, 10, 60);
+    doc.text("Methodology: GHG Protocol Scope 1, 2, and 3[span_12](start_span)[span_12](end_span)", 10, 75);
+    
+    doc.save(`${company}_Carbon_Report.pdf`);
+}
